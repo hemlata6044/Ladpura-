@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Colorful Chess</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #FF6B6B, #4ECDC4, #45B7D1);
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            padding: 1rem;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+        #game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            max-width: 600px;
+            aspect-ratio: 1 / 1;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+            border-radius: 1rem;
+            padding: 1rem;
+            background-color: rgba(0, 0, 0, 0.2);
+        }
+        canvas {
+            display: block;
+            border-radius: 0.5rem;
+            touch-action: none;
+            cursor: pointer;
+            width: 100%;
+            height: auto;
+        }
+        #message-box {
+            font-size: 1.25rem;
+            font-weight: 700;
+            padding: 1rem;
+            text-align: center;
+            margin-top: 1rem;
+            background-color: rgba(0, 0, 0, 0.3);
+            border-radius: 0.5rem;
+            width: 100%;
+        }
+        button {
+            background-color: #4ECDC4;
+            color: #ffffff;
+            font-weight: 700;
+            padding: 0.75rem 1.5rem;
+            border-radius: 9999px;
+            border: none;
+            cursor: pointer;
+            margin-top: 1rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+        button:hover {
+            background-color: #45B7D1;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(0, 0, 0, 0.2);
+        }
+        button:active {
+            transform: translateY(0);
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+        button::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 5px;
+            height: 5px;
+            background: rgba(255, 255, 255, 0.5);
+            opacity: 0;
+            border-radius: 50%;
+            transform: scale(1, 1) translate(-50%, -50%);
+            transform-origin: 50% 50%;
+        }
+        button:focus:not(:active)::after {
+            animation: ripple 1s ease-out forwards;
+        }
+        @keyframes ripple {
+            0% { transform: scale(0, 0); opacity: 1; }
+            100% { transform: scale(15, 15); opacity: 0; }
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-red-400 via-teal-400 to-blue-500 flex items-center justify-center p-4 min-h-screen">
+
+    <div id="game-container" class="w-full max-w-lg aspect-square bg-white bg-opacity-20 backdrop-filter backdrop-blur-lg rounded-2xl shadow-xl p-4 flex flex-col items-center justify-center">
+        <h1 class="text-3xl sm:text-4xl font-bold mb-4 text-center text-white drop-shadow-md">Colorful Chess</h1>
+        <canvas id="chess-board" class="w-full aspect-square rounded-lg border-4 border-white shadow-lg"></canvas>
+        <div id="message-box" class="mt-4 p-4 text-center text-white bg-black bg-opacity-30 rounded-lg text-lg font-semibold">White's Turn</div>
+        <button id="reset-button" class="mt-6">Reset Game</button>
+    </div>
+
+    <script>
+        // Global variables for the game state
+        let canvas, ctx, boardSize, squareSize;
+        let board = [];
+        let currentPlayer = 'white';
+        let selectedPiece = null;
+        let possibleMoves = [];
+        let messageBox;
+        let lastMove = { from: null, to: null };
+
+        // Emoji representations for the pieces
+        const pieces = {
+            'white_king': '♔', 'white_queen': '♕', 'white_rook': '♖', 'white_bishop': '♗', 'white_knight': '♘', 'white_pawn': '♙',
+            'black_king': '♚', 'black_queen': '♛', 'black_rook': '♜', 'black_bishop': '♝', 'black_knight': '♞', 'black_pawn': '♟',
+        };
+
+        // Board colours
+        const lightSquareColor = '#f0d9b5';
+        const darkSquareColor = '#b58863';
+        const highlightColor = 'rgba(255, 255, 0, 0.5)';
+        const moveIndicatorColor = 'rgba(0, 255, 0, 0.4)';
+        const lastMoveHighlightColor = 'rgba(255, 255, 0, 0.3)';
+
+        // Game initialization function
+        function init() {
+            canvas = document.getElementById('chess-board');
+            ctx = canvas.getContext('2d');
+            messageBox = document.getElementById('message-box');
+            
+            // Set canvas size and add event listeners
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+            canvas.addEventListener('click', handleBoardClick);
+
+            document.getElementById('reset-button').addEventListener('click', resetGame);
+
+            resetGame();
+        }
+
+        // Resets the game to the initial state
+        function resetGame() {
+            createInitialBoard();
+            currentPlayer = 'white';
+            selectedPiece = null;
+            possibleMoves = [];
+            lastMove = { from: null, to: null };
+            updateMessage(`${currentPlayer}'s Turn`);
+            drawBoard();
+        }
+
+        // Sets up the initial chess board with all pieces
+        function createInitialBoard() {
+            board = Array(8).fill(null).map(() => Array(8).fill(null));
+
+            // Place pawns
+            for (let i = 0; i < 8; i++) {
+                board[1][i] = { type: 'pawn', color: 'black', moved: false };
+                board[6][i] = { type: 'pawn', color: 'white', moved: false };
+            }
+
+            // Place other black pieces
+            board[0][0] = { type: 'rook', color: 'black', moved: false };
+            board[0][1] = { type: 'knight', color: 'black', moved: false };
+            board[0][2] = { type: 'bishop', color: 'black', moved: false };
+            board[0][3] = { type: 'queen', color: 'black', moved: false };
+            board[0][4] = { type: 'king', color: 'black', moved: false };
+            board[0][5] = { type: 'bishop', color: 'black', moved: false };
+            board[0][6] = { type: 'knight', color: 'black', moved: false };
+            board[0][7] = { type: 'rook', color: 'black', moved: false };
+
+            // Place other white pieces
+            board[7][0] = { type: 'rook', color: 'white', moved: false };
+            board[7][1] = { type: 'knight', color: 'white', moved: false };
+            board[7][2] = { type: 'bishop', color: 'white', moved: false };
+            board[7][3] = { type: 'queen', color: 'white', moved: false };
+            board[7][4] = { type: 'king', color: 'white', moved: false };
+            board[7][5] = { type: 'bishop', color: 'white', moved: false };
+            board[7][6] = { type: 'knight', color: 'white', moved: false };
+            board[7][7] = { type: 'rook', color: 'white', moved: false };
+        }
+
+        // Adjusts canvas size based on window size
+        function resizeCanvas() {
+            boardSize = Math.min(canvas.offsetWidth, canvas.offsetHeight);
+            canvas.width = boardSize;
+            canvas.height = boardSize;
+            squareSize = boardSize / 8;
+            drawBoard();
+        }
+
+        // Draws the chess board and all pieces
+        function drawBoard() {
+            // Clear the canvas
+            ctx.clearRect(0, 0, boardSize, boardSize);
+
+            // Draw squares and highlight last move
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    ctx.fillStyle = (row + col) % 2 === 0 ? lightSquareColor : darkSquareColor;
+                    ctx.fillRect(col * squareSize, row * squareSize, squareSize, squareSize);
+                }
+            }
+
+            // Highlight the last move
+            if (lastMove.from && lastMove.to) {
+                const { row: fromRow, col: fromCol } = lastMove.from;
+                const { row: toRow, col: toCol } = lastMove.to;
+                ctx.fillStyle = lastMoveHighlightColor;
+                ctx.fillRect(fromCol * squareSize, fromRow * squareSize, squareSize, squareSize);
+                ctx.fillRect(toCol * squareSize, toRow * squareSize, squareSize, squareSize);
+            }
+
+            // Highlight selected piece
+            if (selectedPiece) {
+                const { row, col } = selectedPiece;
+                ctx.fillStyle = highlightColor;
+                ctx.fillRect(col * squareSize, row * squareSize, squareSize, squareSize);
+            }
+
+            // Highlight possible moves
+            ctx.fillStyle = moveIndicatorColor;
+            for (const move of possibleMoves) {
+                const { row, col } = move;
+                ctx.beginPath();
+                ctx.arc(col * squareSize + squareSize / 2, row * squareSize + squareSize / 2, squareSize / 4, 0, 2 * Math.PI);
+                ctx.fill();
+            }
+
+            // Draw pieces
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const piece = board[row][col];
+                    if (piece) {
+                        ctx.font = `${squareSize * 0.7}px Arial`;
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillStyle = piece.color === 'white' ? 'white' : 'black';
+                        const emojiKey = `${piece.color}_${piece.type}`;
+                        ctx.fillText(pieces[emojiKey], col * squareSize + squareSize / 2, row * squareSize + squareSize / 2);
+                    }
+                }
+            }
+        }
+
+        // Handles a click on the board
+        function handleBoardClick(event) {
+            const rect = canvas.getBoundingClientRect();
+            const x = event.clientX - rect.left;
+            const y = event.clientY - rect.top;
+            const col = Math.floor(x / squareSize);
+            const row = Math.floor(y / squareSize);
+
+            // Check if a possible move was clicked
+            const move = possibleMoves.find(m => m.row === row && m.col === col);
+            if (move) {
+                makeMove(move.from, move);
+            } else {
+                // If a piece is selected and a different square is clicked, check for a new selection
+                const piece = board[row][col];
+                if (piece && piece.color === currentPlayer) {
+                    selectedPiece = { row, col };
+                    possibleMoves = getPossibleMoves(row, col);
+                    drawBoard();
+                } else {
+                    // Deselect if clicking on an empty square or an opponent's piece
+                    selectedPiece = null;
+                    possibleMoves = [];
+                    drawBoard();
+                }
+            }
+        }
+
+        // Updates the message box
+        function updateMessage(text) {
+            messageBox.innerText = text;
+        }
+
+        // Gets all possible moves for a piece at a given position
+        function getPossibleMoves(row, col) {
+            const piece = board[row][col];
+            if (!piece) return [];
+
+            let moves = [];
+            switch (piece.type) {
+                case 'pawn':
+                    moves = getPawnMoves(row, col);
+                    break;
+                case 'rook':
+                    moves = getStraightMoves(row, col);
+                    break;
+                case 'knight':
+                    moves = getKnightMoves(row, col);
+                    break;
+                case 'bishop':
+                    moves = getDiagonalMoves(row, col);
+                    break;
+                case 'queen':
+                    moves = getStraightMoves(row, col).concat(getDiagonalMoves(row, col));
+                    break;
+                case 'king':
+                    moves = getKingMoves(row, col);
+                    break;
+            }
+
+            // Filter out moves that would result in the king being in check
+            return moves.filter(move => {
+                const tempBoard = JSON.parse(JSON.stringify(board));
+                const from = { row, col };
+                const to = { row: move.row, col: move.col };
+                makeMoveOnTempBoard(tempBoard, from, to);
+                return !isKingInCheck(tempBoard, currentPlayer);
+            });
+        }
+
+        // Helper functions for specific piece moves
+        function getPawnMoves(row, col) {
+            const moves = [];
+            const piece = board[row][col];
+            const direction = piece.color === 'white' ? -1 : 1;
+            const startRow = piece.color === 'white' ? 6 : 1;
+
+            // Forward move
+            if (board[row + direction][col] === null) {
+                moves.push({ row: row + direction, col });
+                // Double move from start
+                if (row === startRow && board[row + 2 * direction][col] === null) {
+                    moves.push({ row: row + 2 * direction, col });
+                }
+            }
+
+            // Captures
+            if (col > 0 && board[row + direction][col - 1] && board[row + direction][col - 1].color !== piece.color) {
+                moves.push({ row: row + direction, col: col - 1 });
+            }
+            if (col < 7 && board[row + direction][col + 1] && board[row + direction][col + 1].color !== piece.color) {
+                moves.push({ row: row + direction, col: col + 1 });
+            }
+
+            // En passant
+            const opponentPawnRow = piece.color === 'white' ? 3 : 4;
+            const captureRow = piece.color === 'white' ? 2 : 5;
+            if (row === opponentPawnRow && lastMove.from && lastMove.to) {
+                const { from, to } = lastMove;
+                const opponentPiece = board[to.row][to.col];
+                if (opponentPiece && opponentPiece.type === 'pawn' && opponentPiece.color !== piece.color &&
+                    from.row === startRow + 2 * direction * -1 && to.row === opponentPawnRow &&
+                    (to.col === col - 1 || to.col === col + 1)) {
+                    moves.push({ row: captureRow, col: to.col, enPassant: true });
+                }
+            }
+
+            return moves;
+        }
+
+        function getStraightMoves(row, col) {
+            const moves = [];
+            const piece = board[row][col];
+
+            // Directions: up, down, left, right
+            const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+            for (const [dr, dc] of directions) {
+                for (let i = 1; i < 8; i++) {
+                    const newRow = row + dr * i;
+                    const newCol = col + dc * i;
+                    if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+                        const targetPiece = board[newRow][newCol];
+                        if (targetPiece === null) {
+                            moves.push({ row: newRow, col: newCol });
+                        } else {
+                            if (targetPiece.color !== piece.color) {
+                                moves.push({ row: newRow, col: newCol });
+                            }
+                            break; // Stop if we hit a piece
+                        }
+                    } else {
+                        break; // Stop at board edge
+                    }
+                }
+            }
+            return moves;
+        }
+
+        function getDiagonalMoves(row, col) {
+            const moves = [];
+            const piece = board[row][col];
+            // Directions: top-left, top-right, bottom-left, bottom-right
+            const directions = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+            for (const [dr, dc] of directions) {
+                for (let i = 1; i < 8; i++) {
+                    const newRow = row + dr * i;
+                    const newCol = col + dc * i;
+                    if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+                        const targetPiece = board[newRow][newCol];
+                        if (targetPiece === null) {
+                            moves.push({ row: newRow, col: newCol });
+                        } else {
+                            if (targetPiece.color !== piece.color) {
+                                moves.push({ row: newRow, col: newCol });
+                            }
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+            }
+            return moves;
+        }
+
+        function getKnightMoves(row, col) {
+            const moves = [];
+            const piece = board[row][col];
+            const knightMoves = [
+                [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+                [1, -2], [1, 2], [2, -1], [2, 1]
+            ];
+            for (const [dr, dc] of knightMoves) {
+                const newRow = row + dr;
+                const newCol = col + dc;
+                if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+                    const targetPiece = board[newRow][newCol];
+                    if (targetPiece === null || targetPiece.color !== piece.color) {
+                        moves.push({ row: newRow, col: newCol });
+                    }
+                }
+            }
+            return moves;
+        }
+
+        function getKingMoves(row, col) {
+            const moves = [];
+            const piece = board[row][col];
+            const kingMoves = [
+                [-1, -1], [-1, 0], [-1, 1], [0, -1],
+                [0, 1], [1, -1], [1, 0], [1, 1]
+            ];
+            for (const [dr, dc] of kingMoves) {
+                const newRow = row + dr;
+                const newCol = col + dc;
+                if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+                    const targetPiece = board[newRow][newCol];
+                    if (targetPiece === null || targetPiece.color !== piece.color) {
+                        moves.push({ row: newRow, col: newCol });
+                    }
+                }
+            }
+
+            // Castling
+            if (!piece.moved && !isKingInCheck(board, piece.color)) {
+                // Kingside castling
+                if (board[row][7] && board[row][7].type === 'rook' && !board[row][7].moved &&
+                    board[row][5] === null && board[row][6] === null) {
+                    // Check if squares between king and rook are not attacked
+                    const squaresToCheck = [{ row, col: 5 }, { row, col: 6 }];
+                    const isPathClear = squaresToCheck.every(sq => {
+                        const tempBoard = JSON.parse(JSON.stringify(board));
+                        makeMoveOnTempBoard(tempBoard, { row, col }, sq);
+                        return !isKingInCheck(tempBoard, piece.color);
+                    });
+                    if (isPathClear) {
+                        moves.push({ row, col: 6, castle: 'kingside' });
+                    }
+                }
+                // Queenside castling
+                if (board[row][0] && board[row][0].type === 'rook' && !board[row][0].moved &&
+                    board[row][1] === null && board[row][2] === null && board[row][3] === null) {
+                    const squaresToCheck = [{ row, col: 2 }, { row, col: 3 }];
+                    const isPathClear = squaresToCheck.every(sq => {
+                        const tempBoard = JSON.parse(JSON.stringify(board));
+                        makeMoveOnTempBoard(tempBoard, { row, col }, sq);
+                        return !isKingInCheck(tempBoard, piece.color);
+                    });
+                    if (isPathClear) {
+                        moves.push({ row, col: 2, castle: 'queenside' });
+                    }
+                }
+            }
+
+            return moves;
+        }
+
+        // Makes a move on the board
+        function makeMove(from, to) {
+            const piece = board[from.row][from.col];
+            board[to.row][to.col] = piece;
+            board[from.row][from.col] = null;
+            piece.moved = true;
+
+            // Handle en passant
+            if (to.enPassant) {
+                board[from.row][to.col] = null;
+            }
+
+            // Handle castling
+            if (to.castle === 'kingside') {
+                const rook = board[from.row][7];
+                board[from.row][5] = rook;
+                board[from.row][7] = null;
+                rook.moved = true;
+            } else if (to.castle === 'queenside') {
+                const rook = board[from.row][0];
+                board[from.row][3] = rook;
+                board[from.row][0] = null;
+                rook.moved = true;
+            }
+
+            // Handle pawn promotion
+            if (piece.type === 'pawn' && (to.row === 0 || to.row === 7)) {
+                piece.type = 'queen'; // Promote to queen by default
+            }
+
+            // Reset state for next turn
+            lastMove = { from, to };
+            selectedPiece = null;
+            possibleMoves = [];
+            currentPlayer = currentPlayer === 'white' ? 'black' : 'white';
+
+            // Check for checkmate or stalemate
+            if (isCheckmate(currentPlayer)) {
+                updateMessage(`Checkmate! ${currentPlayer === 'white' ? 'Black' : 'White'} wins!`);
+                canvas.removeEventListener('click', handleBoardClick);
+            } else if (isStalemate(currentPlayer)) {
+                updateMessage("Stalemate! It's a draw.");
+                canvas.removeEventListener('click', handleBoardClick);
+            } else if (isKingInCheck(board, currentPlayer)) {
+                updateMessage(`${currentPlayer}'s Turn. Check!`);
+            } else {
+                updateMessage(`${currentPlayer}'s Turn`);
+            }
+
+            drawBoard();
+        }
+
+        // Makes a move on a temporary board for checking purposes
+        function makeMoveOnTempBoard(tempBoard, from, to) {
+            const piece = tempBoard[from.row][from.col];
+            tempBoard[to.row][to.col] = piece;
+            tempBoard[from.row][from.col] = null;
+
+            // Handle en passant
+            if (to.enPassant) {
+                tempBoard[from.row][to.col] = null;
+            }
+
+            // Handle castling
+            if (to.castle === 'kingside') {
+                const rook = tempBoard[from.row][7];
+                tempBoard[from.row][5] = rook;
+                tempBoard[from.row][7] = null;
+            } else if (to.castle === 'queenside') {
+                const rook = tempBoard[from.row][0];
+                tempBoard[from.row][3] = rook;
+                tempBoard[from.row][0] = null;
+            }
+        }
+
+        // Finds the king's position
+        function findKing(boardState, color) {
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const piece = boardState[row][col];
+                    if (piece && piece.type === 'king' && piece.color === color) {
+                        return { row, col };
+                    }
+                }
+            }
+            return null;
+        }
+
+        // Checks if a king is in check
+        function isKingInCheck(boardState, color) {
+            const kingPos = findKing(boardState, color);
+            if (!kingPos) return false;
+
+            const opponentColor = color === 'white' ? 'black' : 'white';
+
+            // Iterate through opponent's pieces and check if any can attack the king
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const piece = boardState[row][col];
+                    if (piece && piece.color === opponentColor) {
+                        const moves = getPossibleMovesForCheck(boardState, row, col);
+                        if (moves.some(move => move.row === kingPos.row && move.col === kingPos.col)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        // Gets possible moves for a piece *without* checking for king safety
+        function getPossibleMovesForCheck(boardState, row, col) {
+            const piece = boardState[row][col];
+            if (!piece) return [];
+
+            let moves = [];
+            switch (piece.type) {
+                case 'pawn':
+                    const direction = piece.color === 'white' ? -1 : 1;
+                    if (col > 0) moves.push({ row: row + direction, col: col - 1 });
+                    if (col < 7) moves.push({ row: row + direction, col: col + 1 });
+                    break;
+                case 'rook':
+                    moves = getStraightMovesForCheck(boardState, row, col);
+                    break;
+                case 'knight':
+                    moves = getKnightMoves(row, col);
+                    break;
+                case 'bishop':
+                    moves = getDiagonalMovesForCheck(boardState, row, col);
+                    break;
+                case 'queen':
+                    moves = getStraightMovesForCheck(boardState, row, col).concat(getDiagonalMovesForCheck(boardState, row, col));
+                    break;
+                case 'king':
+                    moves = getKingMoves(row, col);
+                    break;
+            }
+            return moves.filter(move => move.row >= 0 && move.row < 8 && move.col >= 0 && move.col < 8);
+        }
+
+        function getStraightMovesForCheck(boardState, row, col) {
+            const moves = [];
+            const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+            for (const [dr, dc] of directions) {
+                for (let i = 1; i < 8; i++) {
+                    const newRow = row + dr * i;
+                    const newCol = col + dc * i;
+                    if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+                        moves.push({ row: newRow, col: newCol });
+                        if (boardState[newRow][newCol] !== null) break;
+                    } else {
+                        break;
+                    }
+                }
+            }
+            return moves;
+        }
+
+        function getDiagonalMovesForCheck(boardState, row, col) {
+            const moves = [];
+            const directions = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+            for (const [dr, dc] of directions) {
+                for (let i = 1; i < 8; i++) {
+                    const newRow = row + dr * i;
+                    const newCol = col + dc * i;
+                    if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+                        moves.push({ row: newRow, col: newCol });
+                        if (boardState[newRow][newCol] !== null) break;
+                    } else {
+                        break;
+                    }
+                }
+            }
+            return moves;
+        }
+
+        // Checks if the current player is in checkmate
+        function isCheckmate(color) {
+            if (!isKingInCheck(board, color)) {
+                return false;
+            }
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const piece = board[row][col];
+                    if (piece && piece.color === color) {
+                        if (getPossibleMoves(row, col).length > 0) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        // Checks for stalemate
+        function isStalemate(color) {
+            if (isKingInCheck(board, color)) {
+                return false;
+            }
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const piece = board[row][col];
+                    if (piece && piece.color === color) {
+                        if (getPossibleMoves(row, col).length > 0) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        // Start the game on window load
+        window.onload = init;
+    </script>
+</body>
+</html>
+
